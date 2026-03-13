@@ -1,0 +1,15 @@
+{
+  "name": "spiffy",
+  "version": "1.0.0",
+  "description": "Discord Bot to DM for help for ICSpark Hackathon",
+  "license": "ISC",
+  "author": "Derek Garcia",
+  "type": "module",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3"
+  }
+}
