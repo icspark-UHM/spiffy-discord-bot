@@ -5,8 +5,8 @@
  * @author Derek Garcia
  */
 
-import {type Client, Message, ChannelType, type User,} from "discord.js";
-import type {MentorDTO, MentorRegistry} from "../util/mentorRegistry.js";
+import {ChannelType, type Client, Message, type User,} from "discord.js";
+import type {MentorRegistry} from "../util/mentorRegistry.js";
 import {MentorPairWorker} from "./mentorPairWorker.js";
 
 class Conversation {
@@ -18,14 +18,13 @@ class Conversation {
         this.participant = participant
     }
 
-    async start(){
+    async start() {
         await this.mentor.send("**Spiffy** | You are now chatting with a participant!")
         await this.participant.send("**Spiffy** | You are now chatting with a mentor! - Please give them a moment to review your question :)")
     }
 }
 
 export class SpiffyBot {
-    #client: Client
     #mentorRegistry: MentorRegistry;
     #mentorPairWorker: MentorPairWorker;
     #pendingParticipantHalp: Set<string> = new Set<string>();
@@ -39,7 +38,6 @@ export class SpiffyBot {
      * @param client Discord client to setup events
      */
     constructor(client: Client, mentorRegistry: MentorRegistry) {
-        this.#client = client
         this.#mentorRegistry = mentorRegistry
         this.#mentorPairWorker = new MentorPairWorker(client, mentorRegistry)
         // start the pair worker
@@ -72,32 +70,35 @@ export class SpiffyBot {
 
     async #handleMentorDM(message: Message) {
         const conversation = this.#mentorConversationIndex.get(message.author.id)
-        // Existing conversation - just forward message to participant
+        // Existing conversation -
         if (conversation) {
-            await conversation.participant.send(message.content)
+            // mentor ends conversation
+            if (message.content.toLowerCase() == '!spiffy-end') {
+                this.#mentorConversationIndex.delete(message.author.id)
+                await conversation.participant.send("**Spiffy** | Mentor has ended the chat, DM me again if you have other questions!")
+                await conversation.mentor.send("**Spiffy** | You have successfully ended the chat")
+                // just forward message to participant
+            } else {
+                await conversation.participant.send(message.content)
+            }
             return
         }
 
         // accepting a request
-        if (await this.#mentorPairWorker.hasPendingHalpRequest(message.author.id) && message.content.toLowerCase() == 'yes'){
+        if (await this.#mentorPairWorker.hasPendingHalpRequest(message.author.id) && message.content.toLowerCase() == 'yes') {
             const participantMessage = await this.#mentorPairWorker.acceptPendingHalpRequest(message.author.id)
+            this.#pendingParticipantHalp.delete(participantMessage.author.id)
             // init conversation
             const conversation = new Conversation(message.author, participantMessage.author)
             this.#mentorConversationIndex.set(message.author.id, conversation)
-            this.#participantConversationIndex.set(participantMessage.id, conversation)
+            this.#participantConversationIndex.set(participantMessage.author.id, conversation)
             // inform mentor
-            await message.author.send(`**Spiffy** | Great! Here's what they said:\n\`\`\`${participantMessage.content}\`\`\``)
+            await message.author.send(`**Spiffy** | Great! Here's what they said:\n\`\`\`${participantMessage.content}\`\`\`\``)
+            await message.author.send("**Spiffy** | Type \`!spiffy-end\` to end the conversation")
             // start the conversation
             await conversation.start()
             return
         }
-
-            // todo
-        // accept request (timeout)
-        // reply to participant
-        // end chat
-
-
     }
 
     async #handleParticipantDM(message: Message) {
