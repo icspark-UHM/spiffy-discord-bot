@@ -64,8 +64,14 @@ export class MentorRegistry {
         });
     }
 
-    getAlias(id: string) {
-        return this.#registry.get(id)?.alias
+    /**
+     * Get a mentor's alias by their discord ID
+     *
+     * @param userID User's discord ID
+     * @return Stored alias for user ID, undefined if DNE
+     */
+    getAlias(userID: string): string | undefined {
+        return this.#registry.get(userID)?.alias
     }
 
     /**

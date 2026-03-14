@@ -5,46 +5,13 @@
  * @author Derek Garcia
  */
 import {type Client, Message} from "discord.js";
-import logger from "../util/logger.js";
+import logger from "../../util/logger.js";
 import {Mutex} from "async-mutex";
-import type {MentorRegistry} from "../util/mentorRegistry.js";
-import {MentorStatus, ONE_MINUTE, SPIFFY_PREFIX} from "./spiffyBot.js";
+import type {MentorRegistry} from "../../util/mentorRegistry.js";
+import {ONE_MINUTE, SPIFFY_PREFIX} from "../spiffyBot.js";
+import {MentorStatus} from "./mentorStatus.js";
+import {MessageQueue} from "./messageQueue.js";
 
-class MessageQueue {
-    #items: Message[] = [];
-
-    // Add an item to the end
-    enqueue(item: Message) {
-        this.#items.push(item);
-    }
-
-    // Remove an item from the front
-    dequeue(): Message | undefined {
-        return this.#items.shift();
-    }
-
-    // Check if queue is empty
-    isEmpty(): boolean {
-        return this.#items.length === 0;
-    }
-
-    // Get the size of the queue
-    size(): number {
-        return this.#items.length;
-    }
-
-    /**
-     * Notify other users in the queue that a new mentor is up
-     */
-    async notify() {
-        let counter = 1;
-        const numItems = this.#items.length
-        for (const i of this.#items) {
-            await i.reply(SPIFFY_PREFIX + `Current waitlist: ${counter} / ${numItems})}`)
-            counter += 1
-        }
-    }
-}
 
 export class MentorManager {
     #client: Client
@@ -54,7 +21,7 @@ export class MentorManager {
     #participantHalpWaiter: { wait: () => Promise<void>, wake: () => void } | null = null;
     #mentorFreeWaiter: { wait: () => Promise<void>, wake: () => void } | null = null;
     // locks
-    #queueLock: Mutex = new Mutex();
+
     #mentorLock: Mutex = new Mutex();
     // util set to track who isn't busy
     #participantHalpQueue: MessageQueue = new MessageQueue();
@@ -80,17 +47,12 @@ export class MentorManager {
      * @param message Message to add
      * @return Length of queue
      */
-    async enqueue(message: Message) {
-        const release = await this.#queueLock.acquire();
-        try {
-            logger.info(`Assignment | Adding new participant ${message.author.tag} to queue`)
-            this.#participantHalpQueue.enqueue(message)
-            // notify that participant joined the queue
-            if (this.#participantHalpWaiter) this.#participantHalpWaiter.wake()
-            return this.#participantHalpQueue.size()
-        } finally {
-            release()
-        }
+    async enqueue(message: Message): Promise<number> {
+        // add to queue
+        await this.#participantHalpQueue.enqueue(message)
+        // notify that participant joined the queue
+        if (this.#participantHalpWaiter) this.#participantHalpWaiter.wake()
+        return await this.#participantHalpQueue.size()
     }
 
     /**
@@ -115,7 +77,6 @@ export class MentorManager {
      * @return Original participant message
      */
     async acceptPendingHalpRequest(mentorID: string) {
-        await this.#notifyQueue()
         const release = await this.#mentorLock.acquire();
         try {
             const entry = this.#pendingHalp.get(mentorID)
@@ -123,6 +84,8 @@ export class MentorManager {
                 const [pm, wakeup] = entry;
                 wakeup.wake()   // notify that mentor accepted request
                 logger.info(`Assignment | Assigned mentor ${this.#mentorRegistry.getAlias(mentorID)} to ${pm.author.tag}`)
+                // notify update to queue
+                await this.#participantHalpQueue.notify()
                 return pm
             }
 
@@ -146,7 +109,7 @@ export class MentorManager {
 
         while (this.#running) {
             // wait until person in queue
-            if (this.#participantHalpQueue.isEmpty()) {
+            if (await this.#participantHalpQueue.isEmpty()) {
                 logger.warn("Assignment | No participants need help, checking again in 60 seconds")
                 this.#participantHalpWaiter = createWaiter(ONE_MINUTE)
                 // wait 1 minute to check again or participant join queue
@@ -154,7 +117,7 @@ export class MentorManager {
                 continue
             }
             // ensure message to process
-            const participantMessage = this.#participantHalpQueue.dequeue()
+            const participantMessage = await this.#participantHalpQueue.dequeue()
             if (!participantMessage) continue
 
             logger.info(`Assignment | Attempting to assign ${participantMessage.author.tag} a mentor`)
@@ -196,19 +159,6 @@ export class MentorManager {
                 }
                 await this.#mentorStatus.markAsFree(randomMentorID)
             }
-        }
-    }
-
-    /**
-     * Notify all participants in the queue that the line is moving
-     * @private
-     */
-    async #notifyQueue() {
-        const release = await this.#queueLock.acquire();
-        try {
-            await this.#participantHalpQueue.notify()
-        } finally {
-            release()
         }
     }
 

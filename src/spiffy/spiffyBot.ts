@@ -7,9 +7,10 @@
 
 import {ChannelType, type Client, Message,} from "discord.js";
 import type {MentorRegistry} from "../util/mentorRegistry.js";
-import {MentorManager} from "./mentorManager.js";
+import {MentorManager} from "./mentor/index.js";
 import {Mutex} from "async-mutex";
-import {ChatManager} from "./chatManager.js";
+import {ChatManager} from "./chat/index.js";
+
 import logger from "../util/logger.js";
 
 const END_CHAT_COMMAND = '!spiffy-end'
@@ -19,46 +20,6 @@ const SPIFFY_FIRST_MESSAGE = "Hi, I’m Spiffy, a bot here to help you anonymous
 export const SPIFFY_PREFIX = "**Spiffy** | "
 export const ONE_MINUTE: number = 60 * 1000
 
-export class MentorStatus {
-    #mentorRegistry: MentorRegistry;
-    readonly #freeMentorIDs: Set<string>;
-    #mentorLock: Mutex = new Mutex();
-
-    constructor(mentorRegistry: MentorRegistry) {
-        this.#mentorRegistry = mentorRegistry
-        this.#freeMentorIDs = new Set(mentorRegistry.getMentorIDs())
-    }
-
-    async mentorsAvailable() {
-        const resolve = await this.#mentorLock.acquire()
-        try {
-            return this.#freeMentorIDs.size !== 0
-        } finally {
-            resolve()
-        }
-    }
-
-    async popRandomMentor() {
-        const resolve = await this.#mentorLock.acquire()
-        try {
-            return Array.from(this.#freeMentorIDs)[Math.floor(Math.random() * this.#freeMentorIDs.size)]!
-        } finally {
-            resolve()
-        }
-    }
-
-    async markAsFree(mentorID: string) {
-        const resolve = await this.#mentorLock.acquire()
-        try {
-            this.#freeMentorIDs.add(mentorID)
-            logger.info(`Mentor Status | Marked ${this.#mentorRegistry.getAlias(mentorID)} as available`)
-        } finally {
-            resolve()
-        }
-    }
-
-
-}
 
 export class SpiffyBot {
     #mentorRegistry: MentorRegistry;

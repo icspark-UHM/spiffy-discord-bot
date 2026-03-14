@@ -1,13 +1,25 @@
 {
   "name": "spiffy",
   "version": "1.0.0",
-  "description": "Discord Bot to DM for help for ICSpark Hackathon",
+  "description": "Discord bot to for managing DMs anonymously between mentors and students",
   "license": "ISC",
   "author": "Derek Garcia",
   "type": "module",
   "main": "index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": "./dist/index.js",
+    "./chat": "./dist/spiffy/chat/index.js",
+    "./mentor": "./dist/spiffy/mentor/index.js"
+  },
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "start": "NODE_ENV=PROD npx tsx src/index.ts",
+    "dev": "NODE_ENV=DEBUG npx tsx src/index.ts",
+    "build": "tsc",
+    "clean": "rm -rf dist",
+    "lint": "eslint 'src/**/*.{ts,tsx}'",
+    "lint:fix": "eslint 'src/**/*.{ts,tsx}' --fix",
+    "format": "prettier --write 'src/**/*.{ts,tsx,json,md}'"
   },
   "devDependencies": {
     "@types/js-yaml": "^4.0.9",

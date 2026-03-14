@@ -41,18 +41,15 @@ class MissingMentorsError extends Error {
 /**
  * Load the config file to configure the bot
  *
- * @param client Discord client to use to register services
+ * @param client Discord client to use to create bot
  * @throws {EmptyConfigError} when no data is found in the config file
- * @throws {MissingMentorsError} when no channels are listed in the config
+ * @throws {MissingMentorsError} when no mentors are listed in the config
  */
 export function initBot(client: Client): void {
     logger.info("Configuring bot. . .");
     // load config yaml
     const fileContents: string = fs.readFileSync(DEFAULT_CONFIG_PATH, "utf8");
-    const data: Record<string, any> = yaml.load(fileContents) as Record<
-        string,
-        any
-    >;
+    const data: Record<string, any> = yaml.load(fileContents) as Record<string, any>;
     if (!data) throw new EmptyConfigError();
 
     // load and register mentors

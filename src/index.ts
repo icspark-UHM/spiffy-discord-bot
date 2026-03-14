@@ -13,7 +13,6 @@ import {initBot} from "./util/config.js";
 
 dotenv.config(); // load .env
 
-
 // Create a new discord client instance
 const client = new Client({
     intents: [
@@ -23,7 +22,7 @@ const client = new Client({
     partials: [Partials.Channel] // required for DMs
 });
 
-// Wait until client is ready
+// Report when client is ready
 client.once(Events.ClientReady, (readyClient) => {
     logger.info(`Main | Logged in as ${readyClient.user.tag}`);
 });

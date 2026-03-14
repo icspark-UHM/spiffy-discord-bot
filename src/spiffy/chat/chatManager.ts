@@ -6,114 +6,11 @@
  */
 import {type Message, type User} from "discord.js";
 import {Mutex} from "async-mutex";
-import logger from "../util/logger.js";
-import type {MentorRegistry} from "../util/mentorRegistry.js";
-import {ONE_MINUTE, SPIFFY_PREFIX} from "./spiffyBot.js";
+import logger from "../../util/logger.js";
+import type {MentorRegistry} from "../../util/mentorRegistry.js";
+import {ONE_MINUTE, SPIFFY_PREFIX} from "../spiffyBot.js";
+import {Chat} from "./chat.js";
 
-
-class Chat {
-    #mentor: User
-    #participant: User
-    #nudged: boolean = false
-    #lastMessageSent: number = Date.now()
-
-    constructor(mentor: User, participant: User) {
-        this.#mentor = mentor
-        this.#participant = participant
-    }
-
-    async messageMentor(message: string) {
-        await this.#mentor.send(message)
-        this.#lastMessageSent = Date.now()
-        this.#nudged = false
-    }
-
-    async forwardMessageToMentor(message: Message) {
-
-        // forward any attachments
-        if (message.attachments.size > 0) {
-            const files = message.attachments.map(att => att.url);
-            await this.#mentor.send({
-                content: message.content,
-                files: files
-            });
-        } else {
-            // send message
-            await this.#mentor.send(message.content)
-        }
-
-        this.#lastMessageSent = Date.now()
-        this.#nudged = false
-    }
-
-    async messageParticipant(message: string) {
-        await this.#participant.send(message)
-        this.#lastMessageSent = Date.now()
-        this.#nudged = false
-    }
-
-
-    async forwardMessageToParticipant(message: Message) {
-        // forward any attachments
-        if (message.attachments.size > 0) {
-            const files = message.attachments.map(att => att.url);
-            await this.#participant.send({
-                content: message.content,
-                files: files
-            });
-        } else {
-            // send message
-            await this.#participant.send(message.content)
-        }
-
-        this.#lastMessageSent = Date.now()
-        this.#nudged = false
-    }
-
-    async nudgeMentor() {
-        await this.#mentor.send(SPIFFY_PREFIX + `Hey <@${this.#mentor.id}>, are you still there? If you're done with the chat, type \`!spiffy-end\``)
-        this.#nudged = true
-    }
-
-    isStale(duration: number) {
-        return Date.now() - this.#lastMessageSent >= duration;
-    }
-
-
-    async start() {
-        await this.messageMentor(SPIFFY_PREFIX + "You are now chatting with a participant!")
-        await this.messageParticipant(SPIFFY_PREFIX + "You are now chatting with a mentor! - Please give them a moment to review your question :)")
-    }
-
-    async end(stale: boolean = false) {
-        const mentorMessage = stale
-            ? "Timeout reached, ending the chat"
-            : "You have successfully ended the chat"
-        await this.messageMentor(SPIFFY_PREFIX + mentorMessage)
-        await this.messageParticipant(SPIFFY_PREFIX + "Mentor has ended the chat, DM me again if you have other questions!")
-    }
-
-
-    nudged() {
-        return this.#nudged
-    }
-
-    lastMessageSent() {
-        return this.#lastMessageSent
-    }
-
-    mentorID() {
-        return this.#mentor.id
-    }
-
-    participantID() {
-        return this.#participant.id
-    }
-
-    participantTag() {
-        return this.#participant.tag
-    }
-}
 
 export class ChatManager {
     #mentorRegistry: MentorRegistry;
@@ -132,37 +29,37 @@ export class ChatManager {
     }
 
     async hasActiveChat(userID: string) {
-        const resolve = await this.#chatLock.acquire()
+        const release = await this.#chatLock.acquire()
         try {
             return this.#chatIndex.has(userID)
         } finally {
-            resolve()
+            release()
         }
     }
 
     async forwardMessageToMentor(userID: string, message: Message) {
-        const resolve = await this.#chatLock.acquire()
+        const release = await this.#chatLock.acquire()
         try {
             await this.#chatIndex.get(userID)!.forwardMessageToMentor(message)
             logger.info(`Chat | ${this.#chatIndex.get(userID)!.participantTag()} -> ${this.#mentorRegistry.getAlias(this.#chatIndex.get(userID)!.mentorID())}: ${message}`)
         } finally {
-            resolve()
+            release()
         }
     }
 
     async forwardMessageToParticipant(userID: string, message: Message) {
-        const resolve = await this.#chatLock.acquire()
+        const release = await this.#chatLock.acquire()
         try {
             await this.#chatIndex.get(userID)!.forwardMessageToParticipant(message)
             logger.info(`Chat | ${this.#mentorRegistry.getAlias(userID)} -> ${this.#chatIndex.get(userID)!.participantTag()}: ${message}`)
         } finally {
-            resolve()
+            release()
         }
     }
 
 
     async startChat(mentor: User, participantMessage: Message) {
-        const resolve = await this.#chatLock.acquire()
+        const release = await this.#chatLock.acquire()
         try {
             // init conversation
             const chat = new Chat(mentor, participantMessage.author)
@@ -175,13 +72,13 @@ export class ChatManager {
             await chat.start()
             logger.info(`Chat | Chat started between ${this.#mentorRegistry.getAlias(mentor.id)} and ${participantMessage.author.tag}`)
         } finally {
-            resolve()
+            release()
         }
     }
 
 
     async endChat(userID: string, stale: boolean = false) {
-        const resolve = stale ? null : await this.#chatLock.acquire()
+        const release = stale ? null : await this.#chatLock.acquire()
         try {
             // get chat
             const chat = this.#chatIndex.get(userID)!
@@ -197,7 +94,7 @@ export class ChatManager {
             await this.#completeHalpRequestCallback(chat.mentorID())
 
         } finally {
-            if (resolve) resolve()
+            if (release) release()
         }
 
     }
@@ -211,7 +108,7 @@ export class ChatManager {
             await sleep(3 * ONE_MINUTE)
             logger.info("Stale Chat Monitor | Running monitor")
             const staleConversations: string[] = []
-            const resolve = await this.#chatLock.acquire()
+            const release = await this.#chatLock.acquire()
             try {
                 this.#chatIndex.forEach((c, mid) => {
                     // skip non-mentors
@@ -231,7 +128,7 @@ export class ChatManager {
                 for (const mid of staleConversations) await this.endChat(mid, true)
 
             } finally {
-                resolve()
+                release()
             }
             logger.info("Stale Chat Monitor | Monitor run complete")
         }
