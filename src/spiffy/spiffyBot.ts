@@ -15,6 +15,7 @@ const END_CHAT_COMMAND = '!spiffy-end'
 const SPIFFY_FIRST_MESSAGE = "Hi, I’m Spiffy, a bot here to help you anonymously connect with a mentor! " +
     "I’m here to help you be on your way. You don’t need to share any personally identifiable information unless " +
     "you want to. I’m just a friendly space dog, so please be kind to me and to the mentor assisting you."
+export const SPIFFY_PREFIX = "**Spiffy** | "
 
 export class SpiffyBot {
     #mentorRegistry: MentorRegistry;
@@ -98,8 +99,8 @@ export class SpiffyBot {
                 : SPIFFY_FIRST_MESSAGE
             // add queue details if waitlist
             if (waitlistSize > 1) receivedMessage += `\nCurrent waitlist: ${waitlistSize}`
-            await message.reply("**Spiffy** | " + receivedMessage)
-            await message.author.send("**Spiffy** | Any other messages will be ignored until connected with a mentor")
+            await message.reply(SPIFFY_PREFIX + receivedMessage)
+            await message.author.send(SPIFFY_PREFIX + "Any other messages will be ignored until connected with a mentor")
             // cache participant ID so only present large welcome message once
             this.#seenParticipantIDs.add(message.author.id)
         } finally {

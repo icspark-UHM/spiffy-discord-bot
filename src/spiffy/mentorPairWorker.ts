@@ -8,6 +8,7 @@ import {type Client, Message} from "discord.js";
 import logger from "../util/logger.js";
 import {Mutex} from "async-mutex";
 import type {MentorRegistry} from "../util/mentorRegistry.js";
+import {SPIFFY_PREFIX} from "./spiffyBot.js";
 
 class MessageQueue {
     #items: Message[] = [];
@@ -39,7 +40,7 @@ class MessageQueue {
         let counter = 1;
         const numItems = this.#items.length
         for (const i of this.#items) {
-            await i.reply(`**Spiffy** | Current waitlist: ${counter} / ${numItems})}`)
+            await i.reply(SPIFFY_PREFIX + `Current waitlist: ${counter} / ${numItems})}`)
             counter += 1
         }
     }
@@ -148,7 +149,7 @@ export class MentorPairWorker {
             while (true) {
                 // wait until mentor is free
                 while (this.#freeMentorIDs.size === 0) {
-                    await participantMessage.reply("**Spiffy** | All mentors are busy! 😥 Checking again in a minute")
+                    await participantMessage.reply(SPIFFY_PREFIX + "All mentors are busy! 😥 Checking again in a minute")
                     await sleep(60000)
                 }
                 // attempt to connect random mentor
@@ -165,7 +166,7 @@ export class MentorPairWorker {
                     mentorRelease()
                 }
                 const mentorUser = await this.#client.users.fetch(randomMentorID)
-                await mentorUser.send(`**Spiffy** | <@${mentorUser.id}>\nHalp Requested! Reply 'yes' if available to help`)
+                await mentorUser.send(SPIFFY_PREFIX + `<@${mentorUser.id}>\nHalp Requested! Reply 'yes' if available to help`)
                 // wait 1 minute to wait for response or mentor response
                 await waiter.wait()
 

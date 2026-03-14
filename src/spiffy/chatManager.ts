@@ -8,6 +8,7 @@ import {type Message, type User} from "discord.js";
 import {Mutex} from "async-mutex";
 import logger from "../util/logger.js";
 import type {MentorRegistry} from "../util/mentorRegistry.js";
+import {SPIFFY_PREFIX} from "./spiffyBot.js";
 
 const ONE_MINUTE: number = 60 * 1000
 
@@ -36,7 +37,7 @@ class Chat {
     }
 
     async nudgeMentor() {
-        await this.messageMentor(`**Spiffy** | Hey <@${this.#mentor.id}>, are you still there? If you're done with the conversation, type \`!spiffy-end\``)
+        await this.messageMentor(SPIFFY_PREFIX + `Hey <@${this.#mentor.id}>, are you still there? If you're done with the conversation, type \`!spiffy-end\``)
         this.#nudged = true
     }
 
@@ -46,16 +47,16 @@ class Chat {
 
 
     async start() {
-        await this.#mentor.send("**Spiffy** | You are now chatting with a participant!")
-        await this.#participant.send("**Spiffy** | You are now chatting with a mentor! - Please give them a moment to review your question :)")
+        await this.messageMentor(SPIFFY_PREFIX + "You are now chatting with a participant!")
+        await this.messageParticipant(SPIFFY_PREFIX + "You are now chatting with a mentor! - Please give them a moment to review your question :)")
     }
 
     async end(timeout: boolean = false) {
         const mentorMessage = timeout
             ? "Timeout reached, ending the chat"
             : "You have successfully ended the chat"
-        await this.#mentor.send("**Spiffy** | " + mentorMessage)
-        await this.#participant.send("**Spiffy** | Mentor has ended the chat, DM me again if you have other questions!")
+        await this.messageMentor(SPIFFY_PREFIX + mentorMessage)
+        await this.messageParticipant(SPIFFY_PREFIX + "Mentor has ended the chat, DM me again if you have other questions!")
     }
 
 
@@ -123,8 +124,8 @@ export class ChatManager {
             this.#chatIndex.set(mentor.id, chat)
             this.#chatIndex.set(participantMessage.author.id, chat)
             // inform mentor
-            await chat.messageMentor(`**Spiffy** | Great! Here's what they said:\n\`\`\`${participantMessage.content}\`\`\``)
-            await chat.messageMentor("**Spiffy** | Type \`!spiffy-end\` to end the chat")
+            await chat.messageMentor(SPIFFY_PREFIX + `Great! Here's what they said:\n\`\`\`${participantMessage.content}\`\`\``)
+            await chat.messageMentor(SPIFFY_PREFIX + "Type \`!spiffy-end\` to end the chat")
             // start the conversation
             await chat.start()
         } finally {
