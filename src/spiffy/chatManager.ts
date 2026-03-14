@@ -35,7 +35,7 @@ class Chat {
     }
 
     async nudgeMentor() {
-        await this.messageMentor(SPIFFY_PREFIX + `Hey <@${this.#mentor.id}>, are you still there? If you're done with the conversation, type \`!spiffy-end\``)
+        await this.#mentor.send(SPIFFY_PREFIX + `Hey <@${this.#mentor.id}>, are you still there? If you're done with the chat, type \`!spiffy-end\``)
         this.#nudged = true
     }
 
@@ -145,7 +145,7 @@ export class ChatManager {
 
 
     async endChat(userID: string, stale: boolean = false) {
-        const resolve = await this.#chatLock.acquire()
+        const resolve = stale ? null : await this.#chatLock.acquire()
         try {
             // get chat
             const chat = this.#chatIndex.get(userID)!
@@ -154,12 +154,14 @@ export class ChatManager {
             this.#chatIndex.delete(chat.participantID())
             // send end message
             await chat.end(stale)
+            // log end
+            const logMessage = `Chat |${stale ? ' (Stale)' : ''} Chat ended between ${this.#mentorRegistry.getAlias(chat.mentorID())} and ${chat.participantTag()}`
+            stale ? logger.error(logMessage) : logger.info(logMessage)
             // call the complete halp callback
             await this.#completeHalpRequestCallback(chat.mentorID())
-            const logMessage = `Chat |${stale ? ' (Stale)' : ''} Chat ended between ${this.#mentorRegistry.getAlias(chat.mentorID())} and ${chat.participantTag()}`
-            stale ? logger.warn(logMessage) : logger.info(logMessage)
+
         } finally {
-            resolve()
+            if (resolve) resolve()
         }
 
     }
@@ -169,24 +171,24 @@ export class ChatManager {
         this.#running = true;
         logger.info("Stale Chat Monitor | Starting monitor")
         while (this.#running) {
-            // run every 5 minutes
-            await sleep(5 * ONE_MINUTE)
+            // run every 3 minutes
+            await sleep(3 * ONE_MINUTE)
             logger.info("Stale Chat Monitor | Running monitor")
             const staleConversations: string[] = []
             const resolve = await this.#chatLock.acquire()
             try {
                 this.#chatIndex.forEach((c, mid) => {
+                    // skip non-mentors
+                    if (!this.#mentorRegistry.has(mid)) return
                     // check if mentor needs nudge
                     if (c.isStale(3 * ONE_MINUTE) && !c.nudged()) {
                         c.nudgeMentor()
-                        const minutesAgo = Math.floor(
-                            (Date.now() - c.lastMessageSent()) / 60000
-                        )
+                        const minutesAgo = Math.floor((Date.now() - c.lastMessageSent()) / ONE_MINUTE)
                         logger.warn(`Nudge | Nudged ${this.#mentorRegistry.getAlias(mid)}, last message was ${minutesAgo} minutes ago`)
                         // end after 5 minutes and a nudge
                     } else if (c.isStale(5 * ONE_MINUTE) && c.nudged()) {
                         staleConversations.push(mid)
-                        logger.error(`Stale | ${this.#mentorRegistry.getAlias(mid)} conversation marked as stale!`)
+                        logger.error(`Stale | ${this.#mentorRegistry.getAlias(mid)} chat marked as stale!`)
                     }
                 })
                 // end stale conversations
@@ -195,6 +197,7 @@ export class ChatManager {
             } finally {
                 resolve()
             }
+            logger.info("Stale Chat Monitor | Monitor run complete")
         }
     }
 }

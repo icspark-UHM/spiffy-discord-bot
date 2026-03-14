@@ -64,7 +64,7 @@ export class MentorRegistry {
         });
     }
 
-    getAlias(id: string){
+    getAlias(id: string) {
         return this.#registry.get(id)?.alias
     }
 
@@ -83,7 +83,7 @@ export class MentorRegistry {
      *
      * @return List of mentor IDs
      */
-    getMentorIDs(): string[]{
+    getMentorIDs(): string[] {
         return Array.from(this.#registry.keys())
     }
 }

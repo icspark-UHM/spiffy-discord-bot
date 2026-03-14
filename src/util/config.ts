@@ -7,7 +7,7 @@
 import * as fs from "node:fs";
 import yaml from "js-yaml";
 import logger from "./logger.js";
-import type { Client } from "discord.js";
+import type {Client} from "discord.js";
 import {MentorRegistry} from "./mentorRegistry.js";
 import {SpiffyBot} from "../spiffy/spiffyBot.js";
 

@@ -8,7 +8,7 @@
 import dotenv from "dotenv";
 import {Client, Events, GatewayIntentBits, Partials} from "discord.js";
 import logger from "./util/logger.js";
-import { initBot } from "./util/config.js";
+import {initBot} from "./util/config.js";
 
 
 dotenv.config(); // load .env
