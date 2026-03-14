@@ -38,19 +38,6 @@ class DuplicateIDError extends Error {
     }
 }
 
-class MentorNotFound extends Error {
-    /**
-     * Could not find mentor in the registry
-     *
-     * @param id ID used to attempt to find channel
-     */
-    constructor(id: string) {
-        super(`Channel not found using the provided identifier: ${id}`);
-        this.name = "MentorNotFoundError";
-        Object.setPrototypeOf(this, MentorNotFound.prototype);
-    }
-}
-
 export class MentorRegistry {
     #registry: Map<string, MentorDTO> = new Map<string, MentorDTO>();
 
@@ -76,4 +63,28 @@ export class MentorRegistry {
             );
         });
     }
+
+    getAlias(id: string){
+        return this.#registry.get(id)?.alias
+    }
+
+    /**
+     * Check if id in registry
+     *
+     * @param id Discord user ID
+     * @return True if ID in registry, false otherwise
+     */
+    has(id: string): boolean {
+        return this.#registry.has(id)
+    }
+
+    /**
+     * Get all the mentor IDs
+     *
+     * @return List of mentor IDs
+     */
+    getMentorIDs(): string[]{
+        return Array.from(this.#registry.keys())
+    }
 }
+

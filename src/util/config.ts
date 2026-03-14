@@ -9,7 +9,7 @@ import yaml from "js-yaml";
 import logger from "./logger.js";
 import type { Client } from "discord.js";
 import {MentorRegistry} from "./mentorRegistry.js";
-import {SpiffyBot} from "../spiffyBot.js";
+import {SpiffyBot} from "../spiffy/spiffyBot.js";
 
 const DEFAULT_CONFIG_PATH = ".config.yaml" as const;
 
@@ -65,7 +65,7 @@ export function initBot(client: Client): void {
     );
 
     // create the bot
-    new SpiffyBot(mentorRegistry, client)
+    new SpiffyBot(client, mentorRegistry)
 
     logger.info("Config | Configuration complete");
 }
