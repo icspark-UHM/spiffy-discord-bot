@@ -1,0 +1,9 @@
+# Mentors
+# ---
+# This is the mentor block, here aliases are assigned to discord user IDs
+# User IDs can be found when Developer Mode is enabled in Discord (User Settings > Advanced > Developer Mode) and
+# right-clicking user
+# User IDs MUST be in quotes
+mentors:
+  mentor_alias_1: 'mentor discord id'
+  mentor_alias_2: 'mentor discord id'
