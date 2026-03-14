@@ -7,7 +7,7 @@
 
 import {ChannelType, type Client, Message,} from "discord.js";
 import type {MentorRegistry} from "../util/mentorRegistry.js";
-import {MentorPairWorker} from "./mentorPairWorker.js";
+import {MentorManager} from "./mentorManager.js";
 import {Mutex} from "async-mutex";
 import {ChatManager} from "./chatManager.js";
 import logger from "../util/logger.js";
@@ -62,7 +62,7 @@ export class MentorStatus {
 
 export class SpiffyBot {
     #mentorRegistry: MentorRegistry;
-    #mentorPairWorker: MentorPairWorker;
+    readonly #mentorPairWorker: MentorManager;
     #chatManager: ChatManager;
 
     #pendingParticipantHalpLock: Mutex = new Mutex();
@@ -77,7 +77,7 @@ export class SpiffyBot {
      */
     constructor(client: Client, mentorRegistry: MentorRegistry) {
         this.#mentorRegistry = mentorRegistry
-        this.#mentorPairWorker = new MentorPairWorker(client, mentorRegistry)
+        this.#mentorPairWorker = new MentorManager(client, mentorRegistry)
         this.#chatManager = new ChatManager(mentorRegistry, this.#mentorPairWorker.completeHalpRequest.bind(this.#mentorPairWorker));
         // start the pair worker
         this.#mentorPairWorker.start().then()

@@ -1,5 +1,5 @@
 /**
- * @file mentorPairWorker.ts
+ * @file mentorManager.ts
  *
  * @description
  * @author Derek Garcia
@@ -46,7 +46,7 @@ class MessageQueue {
     }
 }
 
-export class MentorPairWorker {
+export class MentorManager {
     #client: Client
     #mentorRegistry: MentorRegistry;
     #mentorStatus: MentorStatus;
