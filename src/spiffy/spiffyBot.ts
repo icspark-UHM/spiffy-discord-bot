@@ -5,31 +5,25 @@
  * @author Derek Garcia
  */
 
-import {ChannelType, type Client, Message, type User,} from "discord.js";
+import {ChannelType, type Client, Message,} from "discord.js";
 import type {MentorRegistry} from "../util/mentorRegistry.js";
 import {MentorPairWorker} from "./mentorPairWorker.js";
+import {Mutex} from "async-mutex";
+import {ChatManager} from "./chatManager.js";
 
-class Conversation {
-    mentor: User
-    participant: User
-
-    constructor(mentor: User, participant: User) {
-        this.mentor = mentor
-        this.participant = participant
-    }
-
-    async start() {
-        await this.mentor.send("**Spiffy** | You are now chatting with a participant!")
-        await this.participant.send("**Spiffy** | You are now chatting with a mentor! - Please give them a moment to review your question :)")
-    }
-}
+const END_CHAT_COMMAND = '!spiffy-end'
+const SPIFFY_FIRST_MESSAGE = "Hi, I’m Spiffy, a bot here to help you anonymously connect with a mentor! " +
+    "I’m here to help you be on your way. You don’t need to share any personally identifiable information unless " +
+    "you want to. I’m just a friendly space dog, so please be kind to me and to the mentor assisting you."
 
 export class SpiffyBot {
     #mentorRegistry: MentorRegistry;
     #mentorPairWorker: MentorPairWorker;
+    #chatManager: ChatManager;
+
+    #pendingParticipantHalpLock: Mutex = new Mutex();
     #pendingParticipantHalp: Set<string> = new Set<string>();
-    #mentorConversationIndex: Map<string, Conversation> = new Map<string, Conversation>()
-    #participantConversationIndex: Map<string, Conversation> = new Map<string, Conversation>()
+    #seenParticipantIDs: Set<string> = new Set<string>();
 
     /**
      * Create new bot
@@ -40,19 +34,9 @@ export class SpiffyBot {
     constructor(client: Client, mentorRegistry: MentorRegistry) {
         this.#mentorRegistry = mentorRegistry
         this.#mentorPairWorker = new MentorPairWorker(client, mentorRegistry)
+        this.#chatManager = new ChatManager(mentorRegistry);
         // start the pair worker
         this.#mentorPairWorker.start().then()
-
-        // configure discord events
-        this.#setupEventHandlers(client)
-    }
-
-    /**
-     * Set up the relay to listen to transmit channels and post to receive channels
-     *
-     * @param client Client use to register events
-     */
-    #setupEventHandlers(client: Client): void {
 
         // User DMs Bot
         client.on('messageCreate', async message => {
@@ -64,63 +48,63 @@ export class SpiffyBot {
                 ? await this.#handleMentorDM(message)
                 : await this.#handleParticipantDM(message)
         });
-
-        // todo - timer to check all channels when no dms to release mentor
     }
 
+
     async #handleMentorDM(message: Message) {
-        const conversation = this.#mentorConversationIndex.get(message.author.id)
-        // Existing conversation -
-        if (conversation) {
-            // mentor ends conversation
-            if (message.content.toLowerCase() == '!spiffy-end') {
-                this.#mentorConversationIndex.delete(message.author.id)
-                await conversation.participant.send("**Spiffy** | Mentor has ended the chat, DM me again if you have other questions!")
-                await conversation.mentor.send("**Spiffy** | You have successfully ended the chat")
+        // Existing chat
+        if (await this.#chatManager.hasActiveChat(message.author.id)) {
+            message.content.toLowerCase() === END_CHAT_COMMAND
+                // mentor ends chat
+                ? await this.#chatManager.endChat(message.author.id)
                 // just forward message to participant
-            } else {
-                await conversation.participant.send(message.content)
-            }
+                : await this.#chatManager.messageParticipant(message.author.id, message.content)
             return
         }
 
-        // accepting a request
+        // Accept a help request
         if (await this.#mentorPairWorker.hasPendingHalpRequest(message.author.id) && message.content.toLowerCase() == 'yes') {
-            const participantMessage = await this.#mentorPairWorker.acceptPendingHalpRequest(message.author.id)
-            this.#pendingParticipantHalp.delete(participantMessage.author.id)
-            // init conversation
-            const conversation = new Conversation(message.author, participantMessage.author)
-            this.#mentorConversationIndex.set(message.author.id, conversation)
-            this.#participantConversationIndex.set(participantMessage.author.id, conversation)
-            // inform mentor
-            await message.author.send(`**Spiffy** | Great! Here's what they said:\n\`\`\`${participantMessage.content}\`\`\`\``)
-            await message.author.send("**Spiffy** | Type \`!spiffy-end\` to end the conversation")
-            // start the conversation
-            await conversation.start()
-            return
+            const resolve = await this.#pendingParticipantHalpLock.acquire()
+            try {
+                // get participant
+                const participantMessage = await this.#mentorPairWorker.acceptPendingHalpRequest(message.author.id)
+                this.#pendingParticipantHalp.delete(participantMessage.author.id)
+                // start chat
+                await this.#chatManager.startChat(message.author, participantMessage)
+            } finally {
+                resolve()
+            }
         }
     }
 
     async #handleParticipantDM(message: Message) {
-        const conversation = this.#participantConversationIndex.get(message.author.id)
-        // Existing conversation - just forward message to mentor
-        if (conversation) {
-            await conversation.mentor.send(message.content)
+        // Existing chat - just forward message to mentor
+        if (await this.#chatManager.hasActiveChat(message.author.id)) {
+            await this.#chatManager.messageMentor(message.author.id, message.content)
             return
         }
 
-        // Start a new conversation if not already pending (prevent spamming)
-        if (!this.#pendingParticipantHalp.has(message.author.id)) {
+        // Start a new chat if not already pending (prevent spamming)
+        const resolve = await this.#pendingParticipantHalpLock.acquire()
+        try {
+            // exit early if already pending
+            if (this.#pendingParticipantHalp.has(message.author.id)) return
+            // add to waitlist
             const waitlistSize = await this.#mentorPairWorker.enqueue(message)
             this.#pendingParticipantHalp.add(message.author.id)
             // let participant know we're searching
-            let receivedMessage = "**Spiffy** | Connecting you to a mentor!"
+            let receivedMessage = this.#seenParticipantIDs.has(message.author.id)
+                ? "Connecting you to a mentor!"
+                : SPIFFY_FIRST_MESSAGE
             // add queue details if waitlist
-            if (waitlistSize > 1) receivedMessage += ` Current waitlist: ${waitlistSize}`
-            await message.reply(receivedMessage)
+            if (waitlistSize > 1) receivedMessage += `\nCurrent waitlist: ${waitlistSize}`
+            await message.reply("**Spiffy** | " + receivedMessage)
             await message.author.send("**Spiffy** | Any other messages will be ignored until connected with a mentor")
+            // cache participant ID so only present large welcome message once
+            this.#seenParticipantIDs.add(message.author.id)
+        } finally {
+            resolve()
         }
-
     }
 }
 

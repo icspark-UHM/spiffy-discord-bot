@@ -45,7 +45,7 @@ class MessageQueue {
     }
 }
 
-export class MentorPairWorker{
+export class MentorPairWorker {
     #client: Client
     #mentorRegistry: MentorRegistry;
     #freeMentorIDs: Set<string>;
@@ -71,27 +71,14 @@ export class MentorPairWorker{
     }
 
     /**
-     * Notify all participants in the queue that the line is moving
-     * @private
-     */
-    async #notifyQueue(){
-        const release = await this.#queueLock.acquire();
-        try{
-            await this.#participantHalpQueue.notify()
-        } finally {
-            release()
-        }
-    }
-
-    /**
      * Add a participant to the queue
      *
      * @param message Message to add
      * @return Length of queue
      */
-    async enqueue(message: Message){
+    async enqueue(message: Message) {
         const release = await this.#queueLock.acquire();
-        try{
+        try {
             logger.info(`Adding new participant to queue: ${message.author.tag}`)
             this.#participantHalpQueue.enqueue(message)
             return this.#participantHalpQueue.size()
@@ -108,7 +95,7 @@ export class MentorPairWorker{
      */
     async hasPendingHalpRequest(mentorID: string) {
         const release = await this.#mentorLock.acquire();
-        try{
+        try {
             return this.#pendingHalp.has(mentorID)
         } finally {
             release()
@@ -122,12 +109,12 @@ export class MentorPairWorker{
      * @param mentorID ID of accepting mentor
      * @return Original participant message
      */
-    async acceptPendingHalpRequest(mentorID: string){
+    async acceptPendingHalpRequest(mentorID: string) {
         await this.#notifyQueue()
         const release = await this.#mentorLock.acquire();
-        try{
+        try {
             const entry = this.#pendingHalp.get(mentorID)
-            if (entry){
+            if (entry) {
                 const [pm, wakeup] = entry;
                 wakeup.wake()   // notify that mentor accepted request
                 logger.info(`Assigned mentor ${this.#mentorRegistry.getAlias(mentorID)} to ${pm.author.tag}`)
@@ -145,7 +132,7 @@ export class MentorPairWorker{
         if (this.#running) return; // avoid multiple loops
         this.#running = true;
 
-        while (this.#running){
+        while (this.#running) {
             // wait until person in queue
             if (this.#participantHalpQueue.isEmpty()) {
                 logger.warn("No participants need help, checking again in 5 seconds")
@@ -158,9 +145,9 @@ export class MentorPairWorker{
 
 
             logger.info(`Attempting to assign ${participantMessage.author.tag} a mentor`)
-            while (true){
+            while (true) {
                 // wait until mentor is free
-                while (this.#freeMentorIDs.size === 0){
+                while (this.#freeMentorIDs.size === 0) {
                     await participantMessage.reply("**Spiffy** | All mentors are busy! 😥 Checking again in a minute")
                     await sleep(60000)
                 }
@@ -170,7 +157,7 @@ export class MentorPairWorker{
 
                 let mentorRelease = await this.#mentorLock.acquire();
                 const waiter = createMentorResponseWaiter(60000)
-                try{
+                try {
                     this.#freeMentorIDs.delete(randomMentorID)
                     logger.info(`Attempting to assign mentor ${this.#mentorRegistry.getAlias(randomMentorID)} to ${participantMessage.author.tag}`)
                     this.#pendingHalp.set(randomMentorID, [participantMessage, waiter])
@@ -183,19 +170,32 @@ export class MentorPairWorker{
                 await waiter.wait()
 
                 // if not pending, then assigned successfully
-                if(!this.#pendingHalp.has(randomMentorID)) break
+                if (!this.#pendingHalp.has(randomMentorID)) break
 
                 // if still pending, try again
                 logger.error(`Failed to assign mentor ${this.#mentorRegistry.getAlias(randomMentorID)} to ${participantMessage.author.tag}`)
                 await mentorUser.send("Timed out, moving on to the next mentor")
                 mentorRelease = await this.#mentorLock.acquire();
-                try{
+                try {
                     this.#pendingHalp.delete(randomMentorID)
                 } finally {
                     mentorRelease()
                 }
                 this.#freeMentorIDs.add(randomMentorID)
             }
+        }
+    }
+
+    /**
+     * Notify all participants in the queue that the line is moving
+     * @private
+     */
+    async #notifyQueue() {
+        const release = await this.#queueLock.acquire();
+        try {
+            await this.#participantHalpQueue.notify()
+        } finally {
+            release()
         }
     }
 
@@ -214,7 +214,6 @@ function createMentorResponseWaiter(ms: number) {
         wake: () => resolveFn()
     }
 }
-
 
 
 function sleep(ms: number) {
