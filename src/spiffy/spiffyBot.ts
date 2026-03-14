@@ -103,7 +103,7 @@ export class SpiffyBot {
                 // mentor ends chat
                 ? await this.#chatManager.endChat(message.author.id)
                 // just forward message to participant
-                : await this.#chatManager.messageParticipant(message.author.id, message.content)
+                : await this.#chatManager.forwardMessageToParticipant(message.author.id, message)
             return
         }
 
@@ -126,7 +126,7 @@ export class SpiffyBot {
         logger.debug(`Participant | Received message from ${message.author.tag}`)
         // Existing chat - just forward message to mentor
         if (await this.#chatManager.hasActiveChat(message.author.id)) {
-            await this.#chatManager.messageMentor(message.author.id, message.content)
+            await this.#chatManager.forwardMessageToMentor(message.author.id, message)
             return
         }
 

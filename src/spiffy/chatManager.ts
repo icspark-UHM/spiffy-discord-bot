@@ -28,8 +28,44 @@ class Chat {
         this.#nudged = false
     }
 
+    async forwardMessageToMentor(message: Message) {
+
+        // forward any attachments
+        if (message.attachments.size > 0) {
+            const files = message.attachments.map(att => att.url);
+            await this.#mentor.send({
+                content: message.content,
+                files: files
+            });
+        } else {
+            // send message
+            await this.#mentor.send(message.content)
+        }
+
+        this.#lastMessageSent = Date.now()
+        this.#nudged = false
+    }
+
     async messageParticipant(message: string) {
         await this.#participant.send(message)
+        this.#lastMessageSent = Date.now()
+        this.#nudged = false
+    }
+
+
+    async forwardMessageToParticipant(message: Message) {
+        // forward any attachments
+        if (message.attachments.size > 0) {
+            const files = message.attachments.map(att => att.url);
+            await this.#participant.send({
+                content: message.content,
+                files: files
+            });
+        } else {
+            // send message
+            await this.#participant.send(message.content)
+        }
+
         this.#lastMessageSent = Date.now()
         this.#nudged = false
     }
@@ -104,20 +140,20 @@ export class ChatManager {
         }
     }
 
-    async messageMentor(userID: string, message: string) {
+    async forwardMessageToMentor(userID: string, message: Message) {
         const resolve = await this.#chatLock.acquire()
         try {
-            await this.#chatIndex.get(userID)!.messageMentor(message)
+            await this.#chatIndex.get(userID)!.forwardMessageToMentor(message)
             logger.info(`Chat | ${this.#chatIndex.get(userID)!.participantTag()} -> ${this.#mentorRegistry.getAlias(this.#chatIndex.get(userID)!.mentorID())}: ${message}`)
         } finally {
             resolve()
         }
     }
 
-    async messageParticipant(userID: string, message: string) {
+    async forwardMessageToParticipant(userID: string, message: Message) {
         const resolve = await this.#chatLock.acquire()
         try {
-            await this.#chatIndex.get(userID)!.messageParticipant(message)
+            await this.#chatIndex.get(userID)!.forwardMessageToParticipant(message)
             logger.info(`Chat | ${this.#mentorRegistry.getAlias(userID)} -> ${this.#chatIndex.get(userID)!.participantTag()}: ${message}`)
         } finally {
             resolve()
