@@ -8,14 +8,12 @@ import {type Message, type User} from "discord.js";
 import {Mutex} from "async-mutex";
 import logger from "../util/logger.js";
 import type {MentorRegistry} from "../util/mentorRegistry.js";
-import {SPIFFY_PREFIX} from "./spiffyBot.js";
+import {MentorStatus, ONE_MINUTE, SPIFFY_PREFIX} from "./spiffyBot.js";
 
-const ONE_MINUTE: number = 60 * 1000
 
 class Chat {
     #mentor: User
     #participant: User
-    #id: string = generateUID()
     #nudged: boolean = false
     #lastMessageSent: number = Date.now()
 
@@ -75,6 +73,7 @@ class Chat {
 
 export class ChatManager {
     #mentorRegistry: MentorRegistry;
+    #mentorStatus: MentorStatus
 
     #chatLock: Mutex = new Mutex();
     // lookups
@@ -82,8 +81,9 @@ export class ChatManager {
 
     #running: boolean = false
 
-    constructor(mentorRegistry: MentorRegistry) {
+    constructor(mentorRegistry: MentorRegistry, mentorStatus: MentorStatus) {
         this.#mentorRegistry = mentorRegistry
+        this.#mentorStatus = mentorStatus
         // start chat monitor script
         this.#monitorStaleChats().then()
     }
@@ -144,6 +144,8 @@ export class ChatManager {
             this.#chatIndex.delete(chat.participantID())
             // send end message
             await chat.end(timeout)
+            // mark the mentor as available
+            await this.#mentorStatus.markAsFree(chat.mentorID())
         } finally {
             resolve()
         }
@@ -179,9 +181,6 @@ export class ChatManager {
     }
 }
 
-function generateUID() {
-    return `${Date.now()}-${Math.floor(Math.random() * 10000)}`;
-}
 
 function sleep(ms: number) {
     return new Promise(resolve => setTimeout(resolve, ms));

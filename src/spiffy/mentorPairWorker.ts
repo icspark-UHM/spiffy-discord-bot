@@ -8,7 +8,7 @@ import {type Client, Message} from "discord.js";
 import logger from "../util/logger.js";
 import {Mutex} from "async-mutex";
 import type {MentorRegistry} from "../util/mentorRegistry.js";
-import {SPIFFY_PREFIX} from "./spiffyBot.js";
+import {MentorStatus, ONE_MINUTE, SPIFFY_PREFIX} from "./spiffyBot.js";
 
 class MessageQueue {
     #items: Message[] = [];
@@ -49,7 +49,10 @@ class MessageQueue {
 export class MentorPairWorker {
     #client: Client
     #mentorRegistry: MentorRegistry;
-    #freeMentorIDs: Set<string>;
+    #mentorStatus: MentorStatus;
+    // waiters
+    #participantHalpWaiter: { wait: () => Promise<void>, wake: () => void } | null = null;
+    #mentorFreeWaiter: { wait: () => Promise<void>, wake: () => void } | null = null;
     // locks
     #queueLock: Mutex = new Mutex();
     #mentorLock: Mutex = new Mutex();
@@ -65,10 +68,10 @@ export class MentorPairWorker {
      * @param client Discord client
      * @param mentorRegistry Registry to lookup mentors
      */
-    constructor(client: Client, mentorRegistry: MentorRegistry) {
+    constructor(client: Client, mentorRegistry: MentorRegistry, mentorStatus: MentorStatus) {
         this.#client = client
         this.#mentorRegistry = mentorRegistry
-        this.#freeMentorIDs = new Set(mentorRegistry.getMentorIDs())
+        this.#mentorStatus = mentorStatus
     }
 
     /**
@@ -82,6 +85,8 @@ export class MentorPairWorker {
         try {
             logger.info(`Adding new participant to queue: ${message.author.tag}`)
             this.#participantHalpQueue.enqueue(message)
+            // notify that participant joined the queue
+            if (this.#participantHalpWaiter) this.#participantHalpWaiter.wake()
             return this.#participantHalpQueue.size()
         } finally {
             release()
@@ -129,6 +134,13 @@ export class MentorPairWorker {
         }
     }
 
+    async completeHalpRequest(mentorID: string) {
+        await this.#mentorStatus.markAsFree(mentorID)
+        // notify that a mentor is free
+        if (this.#mentorFreeWaiter) this.#mentorFreeWaiter.wake()
+    }
+
+
     async start() {
         if (this.#running) return; // avoid multiple loops
         this.#running = true;
@@ -136,41 +148,42 @@ export class MentorPairWorker {
         while (this.#running) {
             // wait until person in queue
             if (this.#participantHalpQueue.isEmpty()) {
-                logger.warn("No participants need help, checking again in 5 seconds")
-                await sleep(5000)
+                logger.warn("No participants need help, checking again in 60 seconds")
+                this.#participantHalpWaiter = createWaiter(ONE_MINUTE)
+                // wait 1 minute to check again or participant join queue
+                await this.#participantHalpWaiter?.wait()
                 continue
             }
             // ensure message to process
             const participantMessage = this.#participantHalpQueue.dequeue()
             if (!participantMessage) continue
 
-
             logger.info(`Attempting to assign ${participantMessage.author.tag} a mentor`)
             while (true) {
                 // wait until mentor is free
-                while (this.#freeMentorIDs.size === 0) {
+                while (!await this.#mentorStatus.mentorsAvailable()) {
                     await participantMessage.reply(SPIFFY_PREFIX + "All mentors are busy! 😥 Checking again in a minute")
-                    await sleep(60000)
+                    this.#mentorFreeWaiter = createWaiter(ONE_MINUTE)
+                    // wait 1 minute to check again or mentor is free
+                    await this.#participantHalpWaiter?.wait()
                 }
                 // attempt to connect random mentor
-                const randomMentorID = Array.from(this.#freeMentorIDs)[Math.floor(Math.random() * this.#freeMentorIDs.size)]!;
+                const randomMentorID = await this.#mentorStatus.popRandomMentor();
+                const waiter = createWaiter(ONE_MINUTE)
                 // move to pending
-
+                logger.info(`Attempting to assign mentor ${this.#mentorRegistry.getAlias(randomMentorID)} to ${participantMessage.author.tag}`)
                 let mentorRelease = await this.#mentorLock.acquire();
-                const waiter = createMentorResponseWaiter(60000)
                 try {
-                    this.#freeMentorIDs.delete(randomMentorID)
-                    logger.info(`Attempting to assign mentor ${this.#mentorRegistry.getAlias(randomMentorID)} to ${participantMessage.author.tag}`)
                     this.#pendingHalp.set(randomMentorID, [participantMessage, waiter])
                 } finally {
                     mentorRelease()
                 }
+                // DM mentor
                 const mentorUser = await this.#client.users.fetch(randomMentorID)
                 await mentorUser.send(SPIFFY_PREFIX + `<@${mentorUser.id}>\nHalp Requested! Reply 'yes' if available to help`)
                 // wait 1 minute to wait for response or mentor response
                 await waiter.wait()
-
-                // if not pending, then assigned successfully
+                // if no longer pending, then assigned successfully
                 if (!this.#pendingHalp.has(randomMentorID)) break
 
                 // if still pending, try again
@@ -182,7 +195,7 @@ export class MentorPairWorker {
                 } finally {
                     mentorRelease()
                 }
-                this.#freeMentorIDs.add(randomMentorID)
+                await this.#mentorStatus.markAsFree(randomMentorID)
             }
         }
     }
@@ -202,7 +215,7 @@ export class MentorPairWorker {
 
 }
 
-function createMentorResponseWaiter(ms: number) {
+function createWaiter(ms: number) {
     let resolveFn!: () => void
 
     const promise = new Promise<void>(resolve => {
@@ -214,9 +227,4 @@ function createMentorResponseWaiter(ms: number) {
         wait: () => promise,
         wake: () => resolveFn()
     }
-}
-
-
-function sleep(ms: number) {
-    return new Promise(resolve => setTimeout(resolve, ms));
 }

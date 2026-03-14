@@ -16,6 +16,47 @@ const SPIFFY_FIRST_MESSAGE = "Hi, I’m Spiffy, a bot here to help you anonymous
     "I’m here to help you be on your way. You don’t need to share any personally identifiable information unless " +
     "you want to. I’m just a friendly space dog, so please be kind to me and to the mentor assisting you."
 export const SPIFFY_PREFIX = "**Spiffy** | "
+export const ONE_MINUTE: number = 60 * 1000
+
+export class MentorStatus {
+    #mentorRegistry: MentorRegistry;
+    #freeMentorIDs: Set<string>;
+    #mentorLock: Mutex = new Mutex();
+
+    constructor(mentorRegistry: MentorRegistry) {
+        this.#mentorRegistry = mentorRegistry
+        this.#freeMentorIDs = new Set(mentorRegistry.getMentorIDs())
+    }
+
+    async mentorsAvailable() {
+        const resolve = await this.#mentorLock.acquire()
+        try {
+            return this.#freeMentorIDs.size !== 0
+        } finally {
+            resolve()
+        }
+    }
+
+    async popRandomMentor() {
+        const resolve = await this.#mentorLock.acquire()
+        try {
+            return Array.from(this.#freeMentorIDs)[Math.floor(Math.random() * this.#freeMentorIDs.size)]!
+        } finally {
+            resolve()
+        }
+    }
+
+    async markAsFree(mentorID: string) {
+        const resolve = await this.#mentorLock.acquire()
+        try {
+            this.#freeMentorIDs.add(mentorID)
+        } finally {
+            resolve()
+        }
+    }
+
+
+}
 
 export class SpiffyBot {
     #mentorRegistry: MentorRegistry;
@@ -34,8 +75,9 @@ export class SpiffyBot {
      */
     constructor(client: Client, mentorRegistry: MentorRegistry) {
         this.#mentorRegistry = mentorRegistry
-        this.#mentorPairWorker = new MentorPairWorker(client, mentorRegistry)
-        this.#chatManager = new ChatManager(mentorRegistry);
+        const mentorStatus = new MentorStatus(mentorRegistry)
+        this.#mentorPairWorker = new MentorPairWorker(client, mentorRegistry, mentorStatus)
+        this.#chatManager = new ChatManager(mentorRegistry, mentorStatus);
         // start the pair worker
         this.#mentorPairWorker.start().then()
 
