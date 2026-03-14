@@ -68,10 +68,10 @@ export class MentorPairWorker {
      * @param client Discord client
      * @param mentorRegistry Registry to lookup mentors
      */
-    constructor(client: Client, mentorRegistry: MentorRegistry, mentorStatus: MentorStatus) {
+    constructor(client: Client, mentorRegistry: MentorRegistry) {
         this.#client = client
         this.#mentorRegistry = mentorRegistry
-        this.#mentorStatus = mentorStatus
+        this.#mentorStatus = new MentorStatus(mentorRegistry)
     }
 
     /**
@@ -83,7 +83,7 @@ export class MentorPairWorker {
     async enqueue(message: Message) {
         const release = await this.#queueLock.acquire();
         try {
-            logger.info(`Adding new participant to queue: ${message.author.tag}`)
+            logger.info(`Assignment | Adding new participant ${message.author.tag} to queue`)
             this.#participantHalpQueue.enqueue(message)
             // notify that participant joined the queue
             if (this.#participantHalpWaiter) this.#participantHalpWaiter.wake()
@@ -106,7 +106,6 @@ export class MentorPairWorker {
         } finally {
             release()
         }
-
     }
 
     /**
@@ -123,7 +122,7 @@ export class MentorPairWorker {
             if (entry) {
                 const [pm, wakeup] = entry;
                 wakeup.wake()   // notify that mentor accepted request
-                logger.info(`Assigned mentor ${this.#mentorRegistry.getAlias(mentorID)} to ${pm.author.tag}`)
+                logger.info(`Assignment | Assigned mentor ${this.#mentorRegistry.getAlias(mentorID)} to ${pm.author.tag}`)
                 return pm
             }
 
@@ -148,7 +147,7 @@ export class MentorPairWorker {
         while (this.#running) {
             // wait until person in queue
             if (this.#participantHalpQueue.isEmpty()) {
-                logger.warn("No participants need help, checking again in 60 seconds")
+                logger.warn("Assignment | No participants need help, checking again in 60 seconds")
                 this.#participantHalpWaiter = createWaiter(ONE_MINUTE)
                 // wait 1 minute to check again or participant join queue
                 await this.#participantHalpWaiter?.wait()
@@ -158,7 +157,7 @@ export class MentorPairWorker {
             const participantMessage = this.#participantHalpQueue.dequeue()
             if (!participantMessage) continue
 
-            logger.info(`Attempting to assign ${participantMessage.author.tag} a mentor`)
+            logger.info(`Assignment | Attempting to assign ${participantMessage.author.tag} a mentor`)
             while (true) {
                 // wait until mentor is free
                 while (!await this.#mentorStatus.mentorsAvailable()) {
@@ -171,7 +170,7 @@ export class MentorPairWorker {
                 const randomMentorID = await this.#mentorStatus.popRandomMentor();
                 const waiter = createWaiter(ONE_MINUTE)
                 // move to pending
-                logger.info(`Attempting to assign mentor ${this.#mentorRegistry.getAlias(randomMentorID)} to ${participantMessage.author.tag}`)
+                logger.info(`Assignment | Attempting to assign mentor ${this.#mentorRegistry.getAlias(randomMentorID)} to ${participantMessage.author.tag}`)
                 let mentorRelease = await this.#mentorLock.acquire();
                 try {
                     this.#pendingHalp.set(randomMentorID, [participantMessage, waiter])
@@ -187,7 +186,7 @@ export class MentorPairWorker {
                 if (!this.#pendingHalp.has(randomMentorID)) break
 
                 // if still pending, try again
-                logger.error(`Failed to assign mentor ${this.#mentorRegistry.getAlias(randomMentorID)} to ${participantMessage.author.tag}`)
+                logger.error(`Assignment | Failed to assign mentor ${this.#mentorRegistry.getAlias(randomMentorID)} to ${participantMessage.author.tag}`)
                 await mentorUser.send("Timed out, moving on to the next mentor")
                 mentorRelease = await this.#mentorLock.acquire();
                 try {

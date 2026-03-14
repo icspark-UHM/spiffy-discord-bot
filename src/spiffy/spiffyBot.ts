@@ -10,6 +10,7 @@ import type {MentorRegistry} from "../util/mentorRegistry.js";
 import {MentorPairWorker} from "./mentorPairWorker.js";
 import {Mutex} from "async-mutex";
 import {ChatManager} from "./chatManager.js";
+import logger from "../util/logger.js";
 
 const END_CHAT_COMMAND = '!spiffy-end'
 const SPIFFY_FIRST_MESSAGE = "Hi, I’m Spiffy, a bot here to help you anonymously connect with a mentor! " +
@@ -20,7 +21,7 @@ export const ONE_MINUTE: number = 60 * 1000
 
 export class MentorStatus {
     #mentorRegistry: MentorRegistry;
-    #freeMentorIDs: Set<string>;
+    readonly #freeMentorIDs: Set<string>;
     #mentorLock: Mutex = new Mutex();
 
     constructor(mentorRegistry: MentorRegistry) {
@@ -50,6 +51,7 @@ export class MentorStatus {
         const resolve = await this.#mentorLock.acquire()
         try {
             this.#freeMentorIDs.add(mentorID)
+            logger.info(`Mentor Status | Marked ${this.#mentorRegistry.getAlias(mentorID)} as available`)
         } finally {
             resolve()
         }
@@ -75,9 +77,8 @@ export class SpiffyBot {
      */
     constructor(client: Client, mentorRegistry: MentorRegistry) {
         this.#mentorRegistry = mentorRegistry
-        const mentorStatus = new MentorStatus(mentorRegistry)
-        this.#mentorPairWorker = new MentorPairWorker(client, mentorRegistry, mentorStatus)
-        this.#chatManager = new ChatManager(mentorRegistry, mentorStatus);
+        this.#mentorPairWorker = new MentorPairWorker(client, mentorRegistry)
+        this.#chatManager = new ChatManager(mentorRegistry, this.#mentorPairWorker.completeHalpRequest.bind(this.#mentorPairWorker));
         // start the pair worker
         this.#mentorPairWorker.start().then()
 
@@ -95,6 +96,7 @@ export class SpiffyBot {
 
 
     async #handleMentorDM(message: Message) {
+        logger.debug(`Mentor | Received message from ${this.#mentorRegistry.getAlias(message.author.id)}`)
         // Existing chat
         if (await this.#chatManager.hasActiveChat(message.author.id)) {
             message.content.toLowerCase() === END_CHAT_COMMAND
@@ -121,6 +123,7 @@ export class SpiffyBot {
     }
 
     async #handleParticipantDM(message: Message) {
+        logger.debug(`Participant | Received message from ${message.author.tag}`)
         // Existing chat - just forward message to mentor
         if (await this.#chatManager.hasActiveChat(message.author.id)) {
             await this.#chatManager.messageMentor(message.author.id, message.content)
@@ -131,7 +134,10 @@ export class SpiffyBot {
         const resolve = await this.#pendingParticipantHalpLock.acquire()
         try {
             // exit early if already pending
-            if (this.#pendingParticipantHalp.has(message.author.id)) return
+            if (this.#pendingParticipantHalp.has(message.author.id)) {
+                logger.warn(`Participant | ${message.author.tag} is already queued for a mentor, ignoring message`)
+                return
+            }
             // add to waitlist
             const waitlistSize = await this.#mentorPairWorker.enqueue(message)
             this.#pendingParticipantHalp.add(message.author.id)
@@ -145,6 +151,7 @@ export class SpiffyBot {
             await message.author.send(SPIFFY_PREFIX + "Any other messages will be ignored until connected with a mentor")
             // cache participant ID so only present large welcome message once
             this.#seenParticipantIDs.add(message.author.id)
+            logger.info(`Participant | Added ${message.author.tag} to mentor queue`)
         } finally {
             resolve()
         }

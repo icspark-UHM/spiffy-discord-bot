@@ -8,7 +8,7 @@ import {type Message, type User} from "discord.js";
 import {Mutex} from "async-mutex";
 import logger from "../util/logger.js";
 import type {MentorRegistry} from "../util/mentorRegistry.js";
-import {MentorStatus, ONE_MINUTE, SPIFFY_PREFIX} from "./spiffyBot.js";
+import {ONE_MINUTE, SPIFFY_PREFIX} from "./spiffyBot.js";
 
 
 class Chat {
@@ -49,8 +49,8 @@ class Chat {
         await this.messageParticipant(SPIFFY_PREFIX + "You are now chatting with a mentor! - Please give them a moment to review your question :)")
     }
 
-    async end(timeout: boolean = false) {
-        const mentorMessage = timeout
+    async end(stale: boolean = false) {
+        const mentorMessage = stale
             ? "Timeout reached, ending the chat"
             : "You have successfully ended the chat"
         await this.messageMentor(SPIFFY_PREFIX + mentorMessage)
@@ -62,6 +62,10 @@ class Chat {
         return this.#nudged
     }
 
+    lastMessageSent() {
+        return this.#lastMessageSent
+    }
+
     mentorID() {
         return this.#mentor.id
     }
@@ -69,21 +73,24 @@ class Chat {
     participantID() {
         return this.#participant.id
     }
+
+    participantTag() {
+        return this.#participant.tag
+    }
 }
 
 export class ChatManager {
     #mentorRegistry: MentorRegistry;
-    #mentorStatus: MentorStatus
-
+    #completeHalpRequestCallback: (mentorID: string) => Promise<void>;
     #chatLock: Mutex = new Mutex();
     // lookups
     #chatIndex: Map<string, Chat> = new Map<string, Chat>()
 
     #running: boolean = false
 
-    constructor(mentorRegistry: MentorRegistry, mentorStatus: MentorStatus) {
+    constructor(mentorRegistry: MentorRegistry, completeHalpRequestCallback: (mentorID: string) => Promise<void>) {
         this.#mentorRegistry = mentorRegistry
-        this.#mentorStatus = mentorStatus
+        this.#completeHalpRequestCallback = completeHalpRequestCallback;
         // start chat monitor script
         this.#monitorStaleChats().then()
     }
@@ -101,6 +108,7 @@ export class ChatManager {
         const resolve = await this.#chatLock.acquire()
         try {
             await this.#chatIndex.get(userID)!.messageMentor(message)
+            logger.info(`Chat | ${this.#chatIndex.get(userID)!.participantTag()} -> ${this.#mentorRegistry.getAlias(this.#chatIndex.get(userID)!.mentorID())}: ${message}`)
         } finally {
             resolve()
         }
@@ -110,6 +118,7 @@ export class ChatManager {
         const resolve = await this.#chatLock.acquire()
         try {
             await this.#chatIndex.get(userID)!.messageParticipant(message)
+            logger.info(`Chat | ${this.#mentorRegistry.getAlias(userID)} -> ${this.#chatIndex.get(userID)!.participantTag()}: ${message}`)
         } finally {
             resolve()
         }
@@ -128,13 +137,14 @@ export class ChatManager {
             await chat.messageMentor(SPIFFY_PREFIX + "Type \`!spiffy-end\` to end the chat")
             // start the conversation
             await chat.start()
+            logger.info(`Chat | Chat started between ${this.#mentorRegistry.getAlias(mentor.id)} and ${participantMessage.author.tag}`)
         } finally {
             resolve()
         }
     }
 
 
-    async endChat(userID: string, timeout: boolean = false) {
+    async endChat(userID: string, stale: boolean = false) {
         const resolve = await this.#chatLock.acquire()
         try {
             // get chat
@@ -143,9 +153,11 @@ export class ChatManager {
             this.#chatIndex.delete(chat.mentorID())
             this.#chatIndex.delete(chat.participantID())
             // send end message
-            await chat.end(timeout)
-            // mark the mentor as available
-            await this.#mentorStatus.markAsFree(chat.mentorID())
+            await chat.end(stale)
+            // call the complete halp callback
+            await this.#completeHalpRequestCallback(chat.mentorID())
+            const logMessage = `Chat |${stale ? ' (Stale)' : ''} Chat ended between ${this.#mentorRegistry.getAlias(chat.mentorID())} and ${chat.participantTag()}`
+            stale ? logger.warn(logMessage) : logger.info(logMessage)
         } finally {
             resolve()
         }
@@ -155,10 +167,11 @@ export class ChatManager {
     async #monitorStaleChats() {
         if (this.#running) return; // avoid multiple loops
         this.#running = true;
-        logger.info("Starting conversation monitor")
+        logger.info("Stale Chat Monitor | Starting monitor")
         while (this.#running) {
             // run every 5 minutes
             await sleep(5 * ONE_MINUTE)
+            logger.info("Stale Chat Monitor | Running monitor")
             const staleConversations: string[] = []
             const resolve = await this.#chatLock.acquire()
             try {
@@ -166,9 +179,14 @@ export class ChatManager {
                     // check if mentor needs nudge
                     if (c.isStale(3 * ONE_MINUTE) && !c.nudged()) {
                         c.nudgeMentor()
+                        const minutesAgo = Math.floor(
+                            (Date.now() - c.lastMessageSent()) / 60000
+                        )
+                        logger.warn(`Nudge | Nudged ${this.#mentorRegistry.getAlias(mid)}, last message was ${minutesAgo} minutes ago`)
                         // end after 5 minutes and a nudge
                     } else if (c.isStale(5 * ONE_MINUTE) && c.nudged()) {
                         staleConversations.push(mid)
+                        logger.error(`Stale | ${this.#mentorRegistry.getAlias(mid)} conversation marked as stale!`)
                     }
                 })
                 // end stale conversations
