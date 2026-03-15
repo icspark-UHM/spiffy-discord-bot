@@ -59,9 +59,10 @@ export class MentorRegistry {
             this.#registry.set(id, mentorDTO);
             // success
             logger.debug(
-                `Registry | Registered user: ${formatUserDTO(mentorDTO)}`,
+                `Registry | Registered mentor: ${formatUserDTO(mentorDTO)}`,
             );
         });
+        logger.info(`Registry | Registered ${mentors.size} mentors`)
     }
 
     /**

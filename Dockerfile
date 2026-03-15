@@ -6,7 +6,8 @@ RUN npm ci
 COPY src src/
 # build app
 RUN npx tsc
-
+# copy assets
+RUN cp -r src/assets dist/assets
 
 FROM node:24-alpine3.22 AS runtime
 LABEL maintainer="Derek Garcia <dgarcia2@hawaii.edu>"
