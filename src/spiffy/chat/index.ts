@@ -1,2 +1,2 @@
 // only expose ChatManager
-export {ChatManager} from "./chatManager.js";
+export { ChatManager } from "./chatManager.js";

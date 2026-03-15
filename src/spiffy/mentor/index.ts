@@ -1,2 +1,2 @@
 // only expose MentorManager
-export {MentorManager} from "./mentorManager.js"
+export { MentorManager } from "./mentorManager.js";
