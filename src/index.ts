@@ -27,12 +27,13 @@ const client = new Client({
 client.once(Events.ClientReady, async (readyClient) => {
   logger.info(`Main | Logged in as ${readyClient.user.tag}`);
   // set spiffy avatar
-  try {
-    await readyClient.user.setAvatar(BOT_AVATAR_PATH.pathname);
-    logger.info("Main | Avatar set");
-  } catch (err) {
-    logger.error(err);
-  }
+  // todo - disabled since exceeding rate limit
+  // try {
+  //   await readyClient.user.setAvatar(BOT_AVATAR_PATH.pathname);
+  //   logger.info("Main | Avatar set");
+  // } catch (err) {
+  //   logger.error(err);
+  // }
 });
 
 // attempt to load config that configures bot

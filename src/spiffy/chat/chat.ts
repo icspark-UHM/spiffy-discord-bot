@@ -101,7 +101,7 @@ export class Chat {
    */
   async forwardMessageToParticipant(message: Message): Promise<void> {
     // forward message
-    await this.#forwardMessage(this.#mentor, message);
+    await this.#forwardMessage(this.#participant, message);
     // log
     if (message.content)
       logger.info(

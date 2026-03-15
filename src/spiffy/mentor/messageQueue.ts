@@ -41,7 +41,7 @@ export class MessageQueue {
       const message = this.#messages.shift();
       if (message) {
         logger.info(
-          `Assignment | Adding new Participant ${message.author.tag} to queue`,
+          `Assignment | Removed Participant ${message.author.tag} to queue`,
         );
         return message;
       }

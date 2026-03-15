@@ -87,12 +87,12 @@ export class MentorManager {
       const entry = this.#pendingHalp.get(mentorID);
       if (entry) {
         const [pm, wakeup] = entry;
-        wakeup.wake(); // notify that mentor accepted request
         logger.info(
           `Assignment | Assigned Mentor ${this.#mentorRegistry.getAlias(mentorID)} to Participant ${pm.author.tag}`,
         );
         // notify update to queue
         await this.#participantHalpQueue.notify();
+        wakeup.wake(); // notify that mentor accepted request
         return pm;
       }
       // should not reach here
@@ -153,7 +153,7 @@ export class MentorManager {
         // attempt to connect random mentor, retry if no id to use
         const randomMentorID = await this.#mentorStatus.popRandomMentorID();
         if (!randomMentorID) {
-          logger.warn("Attempted to get mentor but found non-available");
+          logger.warn("Attempted to get mentor but found none available");
           continue;
         }
         const waiter = createWaiter(ONE_MINUTE);

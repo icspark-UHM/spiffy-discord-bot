@@ -149,7 +149,6 @@ export class SpiffyBot {
       );
       // cache participant ID so only present large welcome message once
       this.#seenParticipantIDs.add(message.author.id);
-      logger.info(`Participant | Added ${message.author.tag} to mentor queue`);
     } finally {
       resolve();
     }
