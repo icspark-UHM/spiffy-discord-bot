@@ -22,10 +22,12 @@ export const ONE_MINUTE: number = 60 * 1000
 
 
 export class SpiffyBot {
+    // mentor management
     #mentorRegistry: MentorRegistry;
-    readonly #mentorPairWorker: MentorManager;
+    readonly #mentorManager: MentorManager;
+    // chat management
     #chatManager: ChatManager;
-
+    // participant management
     #pendingParticipantHalpLock: Mutex = new Mutex();
     #pendingParticipantHalp: Set<string> = new Set<string>();
     #seenParticipantIDs: Set<string> = new Set<string>();
@@ -38,12 +40,12 @@ export class SpiffyBot {
      */
     constructor(client: Client, mentorRegistry: MentorRegistry) {
         this.#mentorRegistry = mentorRegistry
-        this.#mentorPairWorker = new MentorManager(client, mentorRegistry)
-        this.#chatManager = new ChatManager(mentorRegistry, this.#mentorPairWorker.completeHalpRequest.bind(this.#mentorPairWorker));
-        // start the pair worker
-        this.#mentorPairWorker.start().then()
+        this.#mentorManager = new MentorManager(client, mentorRegistry)
+        this.#chatManager = new ChatManager(mentorRegistry);
+        // start checking for participants to help
+        this.#mentorManager.start().then()
 
-        // User DMs Bot
+        // Handle DM to bot
         client.on('messageCreate', async message => {
             if (message.author.bot) return // ignore messages from self
             if (message.channel.type !== ChannelType.DM) return // ignore any non-dms
@@ -56,34 +58,49 @@ export class SpiffyBot {
     }
 
 
-    async #handleMentorDM(message: Message) {
+    /**
+     * Handle a DM from a mentor
+     *
+     * @param message Discord message
+     * @private
+     */
+    async #handleMentorDM(message: Message): Promise<void> {
         logger.debug(`Mentor | Received message from ${this.#mentorRegistry.getAlias(message.author.id)}`)
         // Existing chat
         if (await this.#chatManager.hasActiveChat(message.author.id)) {
-            message.content.toLowerCase() === END_CHAT_COMMAND
-                // mentor ends chat
-                ? await this.#chatManager.endChat(message.author.id)
-                // just forward message to participant
-                : await this.#chatManager.forwardMessageToParticipant(message.author.id, message)
+            // mentor ends chat
+            if (message.content.toLowerCase() === END_CHAT_COMMAND){
+                await this.#chatManager.endChat(message.author.id)
+                await this.#mentorManager.completeHalpRequest(message.author.id)
+            // just forward message to participant
+            } else {
+                await this.#chatManager.forwardMessageToParticipant(message.author.id, message)
+            }
             return
         }
 
         // Accept a help request
-        if (await this.#mentorPairWorker.hasPendingHalpRequest(message.author.id) && message.content.toLowerCase() == 'yes') {
+        if (await this.#mentorManager.hasPendingHalpRequest(message.author.id) && message.content.toLowerCase() == 'yes') {
             const resolve = await this.#pendingParticipantHalpLock.acquire()
             try {
                 // get participant
-                const participantMessage = await this.#mentorPairWorker.acceptPendingHalpRequest(message.author.id)
+                const participantMessage = await this.#mentorManager.acceptPendingHalpRequest(message.author.id)
                 this.#pendingParticipantHalp.delete(participantMessage.author.id)
                 // start chat
-                await this.#chatManager.startChat(message.author, participantMessage)
+                await this.#chatManager.startNewChat(message.author, participantMessage)
             } finally {
                 resolve()
             }
         }
     }
 
-    async #handleParticipantDM(message: Message) {
+    /**
+     * Handle a DM from a participant
+     *
+     * @param message Discord Message
+     * @private
+     */
+    async #handleParticipantDM(message: Message): Promise<void> {
         logger.debug(`Participant | Received message from ${message.author.tag}`)
         // Existing chat - just forward message to mentor
         if (await this.#chatManager.hasActiveChat(message.author.id)) {
@@ -100,7 +117,7 @@ export class SpiffyBot {
                 return
             }
             // add to waitlist
-            const waitlistSize = await this.#mentorPairWorker.enqueue(message)
+            const waitlistSize = await this.#mentorManager.enqueue(message)
             this.#pendingParticipantHalp.add(message.author.id)
             // let participant know we're searching
             let receivedMessage = this.#seenParticipantIDs.has(message.author.id)
